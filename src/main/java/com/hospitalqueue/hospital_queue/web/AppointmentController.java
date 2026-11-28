@@ -32,6 +32,12 @@ public class AppointmentController {
         return AppointmentResponse.from(appointmentService.book(req));
     }
 
+    @PostMapping("/emergency")
+    @ResponseStatus(HttpStatus.CREATED)
+    public AppointmentResponse emergency(@Valid @RequestBody EmergencyRequest req) {
+        return AppointmentResponse.from(appointmentService.addEmergency(req));
+    }
+
     @GetMapping("/{id}")
     public AppointmentResponse get(@PathVariable Long id) {
         return AppointmentResponse.from(appointmentService.get(id));
@@ -42,7 +48,7 @@ public class AppointmentController {
         return AppointmentResponse.from(appointmentService.markArrived(id));
     }
 
-        @PostMapping("/{id}/cancel")
+    @PostMapping("/{id}/cancel")
     public AppointmentResponse cancel(@PathVariable Long id) {
         return AppointmentResponse.from(appointmentService.cancel(id));
     }

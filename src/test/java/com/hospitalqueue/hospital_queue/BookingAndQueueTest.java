@@ -32,8 +32,9 @@ import com.hospitalqueue.hospital_queue.service.QueueService;
 import com.hospitalqueue.hospital_queue.web.BookingRequest;
 import com.hospitalqueue.hospital_queue.web.CreateDoctorRequest;
 import com.hospitalqueue.hospital_queue.web.CreatePatientRequest;
+import com.hospitalqueue.hospital_queue.web.EmergencyRequest;
 import com.hospitalqueue.hospital_queue.web.QueueStatusResponse;
-
+import com.hospitalqueue.hospital_queue.domain.Priority ;
 @SpringBootTest
 @Transactional   // every test runs in a transaction that is rolled back, so tests never leave data behind
 class BookingAndQueueTest {
@@ -242,5 +243,20 @@ class BookingAndQueueTest {
         appointmentService.markArrived(b.getId());
         queueService.callNext(doctor.getId());   // Anita is IN_PROGRESS now
         assertThrows(InvalidStateException.class, () -> appointmentService.cancel(b.getId()));
+    }
+        @Test
+    void emergencyGoesToTheFrontOfTheQueue() {
+        Appointment a = book(ravi, at(10, 0));
+        Appointment b = book(anita, at(10, 15));
+        appointmentService.markArrived(a.getId());
+        appointmentService.markArrived(b.getId());
+
+        Appointment e = appointmentService.addEmergency(new EmergencyRequest(doctor.getId(), sam.getId()));
+
+        assertEquals(Priority.EMERGENCY, e.getPriority());
+        assertEquals(AppointmentStatus.WAITING, e.getStatus());
+        List<Long> order = queueService.queueFor(doctor.getId()).stream()
+                .map(Appointment::getId).toList();
+        assertEquals(List.of(e.getId(), a.getId(), b.getId()), order);
     }
 }

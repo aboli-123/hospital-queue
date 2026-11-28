@@ -17,7 +17,7 @@ import com.hospitalqueue.hospital_queue.exception.NotFoundException;
 import com.hospitalqueue.hospital_queue.exception.SlotUnavailableException;
 import com.hospitalqueue.hospital_queue.repository.AppointmentRepository;
 import com.hospitalqueue.hospital_queue.web.BookingRequest;
-
+import com.hospitalqueue.hospital_queue.web.EmergencyRequest;
 @Service
 public class AppointmentService {
 
@@ -74,6 +74,17 @@ public class AppointmentService {
         }
         a.cancel();
         return a;
+    }
+
+        @Transactional
+    public Appointment addEmergency(EmergencyRequest req) {
+        Doctor doctor = doctorService.get(req.doctorId());
+        Patient patient = patientService.get(req.patientId());
+
+        Appointment a = new Appointment(doctor, patient, null, Priority.EMERGENCY);
+        a.setStatus(AppointmentStatus.WAITING);
+        a.setArrivedAt(LocalDateTime.now());
+        return appointmentRepository.save(a);
     }
 
     @Transactional(readOnly = true)
