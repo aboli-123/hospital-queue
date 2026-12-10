@@ -7,41 +7,79 @@
   <style>
     body { font-family: Arial, sans-serif; margin: 24px; background: #f4f6f8; color: #222; }
     h1 { margin-top: 0; }
-    .bar { display: flex; gap: 12px; align-items: center; margin-bottom: 16px; flex-wrap: wrap; }
-    select, button { padding: 8px 12px; font-size: 14px; }
+    h2 { margin-top: 0; font-size: 18px; }
+    .card { background: #fff; padding: 16px; margin-bottom: 16px; border-radius: 6px; }
+    .bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+    label { display: flex; flex-direction: column; font-size: 13px; gap: 4px; }
+    select, input, button { padding: 8px 12px; font-size: 14px; }
     button { cursor: pointer; border: 0; border-radius: 4px; background: #1769aa; color: #fff; }
     button.danger { background: #b23b3b; }
+    button.emergency { background: #c0392b; }
     button:hover { opacity: 0.9; }
     table { border-collapse: collapse; width: 100%; background: #fff; }
     th, td { padding: 10px; border-bottom: 1px solid #ddd; text-align: left; }
     th { background: #e8eef3; }
     tr.emergency td { background: #fdeaea; font-weight: bold; }
+    #msg { min-height: 20px; margin-bottom: 12px; }
     #msg.ok { color: #1b7a3a; }
     #msg.error { color: #b23b3b; }
     td button { margin-right: 6px; }
+    #newPatient { display: none; gap: 12px; }
   </style>
 </head>
 <body>
   <h1>Receptionist</h1>
+  <div id="msg"></div>
 
-  <div class="bar">
-    <label>Doctor
-      <select id="doctor"></select>
-    </label>
-    <button id="callNext">Call next</button>
-    <button id="refresh">Refresh</button>
-    <span id="msg"></span>
+  <div class="card">
+    <div class="bar">
+      <label>Doctor
+        <select id="doctor"></select>
+      </label>
+      <button id="callNext">Call next</button>
+      <button id="refresh">Refresh</button>
+    </div>
   </div>
 
-  <table id="queue">
-    <thead>
-      <tr><th>#</th><th>Patient</th><th>Slot</th><th>Status</th><th>Priority</th><th>Actions</th></tr>
-    </thead>
-    <tbody></tbody>
-  </table>
+  <div class="card">
+    <h2>Queue</h2>
+    <table id="queue">
+      <thead>
+        <tr><th>#</th><th>Patient</th><th>Slot</th><th>Status</th><th>Priority</th><th>Actions</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>Book an appointment or add an emergency</h2>
+    <div class="bar">
+      <label>Patient
+        <select id="patient"></select>
+      </label>
+      <span id="newPatient" class="bar">
+        <label>New patient name <input id="newName" placeholder="Name"></label>
+        <label>Phone <input id="newPhone" placeholder="Phone"></label>
+      </span>
+      <label>Date
+        <input type="date" id="date">
+      </label>
+      <label>Free time
+        <select id="slot"></select>
+      </label>
+      <button id="book">Book</button>
+      <button id="emergency" class="emergency">Emergency walk-in</button>
+    </div>
+  </div>
 
   <script>
     const doctorSelect = document.getElementById('doctor');
+    const patientSelect = document.getElementById('patient');
+    const slotSelect = document.getElementById('slot');
+    const dateInput = document.getElementById('date');
+    const newFields = document.getElementById('newPatient');
+    const newName = document.getElementById('newName');
+    const newPhone = document.getElementById('newPhone');
     const tbody = document.querySelector('#queue tbody');
     const msg = document.getElementById('msg');
 
@@ -59,6 +97,14 @@
       return data;
     }
 
+    function postJson(url, body) {
+      return api(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+    }
+
     function addCell(tr, text) {
       const td = document.createElement('td');
       td.textContent = text;      // textContent keeps names safe from HTML injection
@@ -73,15 +119,24 @@
       return b;
     }
 
+    function addOption(select, value, text) {
+      const o = document.createElement('option');
+      o.value = value;
+      o.textContent = text;
+      select.appendChild(o);
+    }
+
+    function isoDate(d) {
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return d.getFullYear() + '-' + m + '-' + day;
+    }
+
+    // ---------- Doctors, queue ----------
     async function loadDoctors() {
       const doctors = await api('/api/doctors');
       doctorSelect.innerHTML = '';
-      doctors.forEach(d => {
-        const o = document.createElement('option');
-        o.value = d.id;
-        o.textContent = d.name + ' (' + d.department + ')';
-        doctorSelect.appendChild(o);
-      });
+      doctors.forEach(d => addOption(doctorSelect, d.id, d.name + ' (' + d.department + ')'));
       if (doctors.length === 0) show('No doctors yet. Create one with POST /api/doctors.', true);
     }
 
@@ -110,10 +165,78 @@
         await api('/api/appointments/' + id + '/' + name, { method: 'POST' });
         show('Done: ' + name, false);
         await loadQueue();
+        await loadSlots();
       } catch (e) {
         show(e.message, true);
       }
     }
+
+    // ---------- Patients ----------
+    function toggleNewFields() {
+      newFields.style.display = patientSelect.value === 'new' ? 'flex' : 'none';
+    }
+
+    async function loadPatients(selectId) {
+      const patients = await api('/api/patients');
+      patientSelect.innerHTML = '';
+      patients.forEach(p => addOption(patientSelect, p.id, p.name + ' (' + p.phone + ')'));
+      addOption(patientSelect, 'new', '+ New patient');
+      patientSelect.value = selectId ? String(selectId) : (patients.length ? String(patients[0].id) : 'new');
+      toggleNewFields();
+    }
+
+    // Returns the id of the chosen patient, creating a new patient first if needed
+    async function getPatientId() {
+      if (patientSelect.value !== 'new') return Number(patientSelect.value);
+      const name = newName.value.trim();
+      const phone = newPhone.value.trim();
+      if (!name || !phone) throw new Error('Enter the new patient name and phone');
+      const p = await postJson('/api/patients', { name: name, phone: phone });
+      newName.value = '';
+      newPhone.value = '';
+      await loadPatients(p.id);
+      return p.id;
+    }
+
+    // ---------- Free slots, booking, emergency ----------
+    async function loadSlots() {
+      slotSelect.innerHTML = '';
+      if (!doctorSelect.value || !dateInput.value) return;
+      const slots = await api('/api/doctors/' + doctorSelect.value + '/slots?date=' + dateInput.value);
+      slots.forEach(s => addOption(slotSelect, s, s.slice(11, 16)));
+      if (slots.length === 0) addOption(slotSelect, '', 'No free times');
+    }
+
+    document.getElementById('book').addEventListener('click', async () => {
+      try {
+        if (!slotSelect.value) throw new Error('Choose a free time first');
+        const patientId = await getPatientId();
+        const a = await postJson('/api/appointments', {
+          doctorId: Number(doctorSelect.value),
+          patientId: patientId,
+          slotTime: slotSelect.value
+        });
+        show('Booked ' + a.patientName + ' at ' + a.slotTime.replace('T', ' ').slice(0, 16), false);
+        await loadQueue();
+        await loadSlots();
+      } catch (e) {
+        show(e.message, true);
+      }
+    });
+
+    document.getElementById('emergency').addEventListener('click', async () => {
+      try {
+        const patientId = await getPatientId();
+        const a = await postJson('/api/appointments/emergency', {
+          doctorId: Number(doctorSelect.value),
+          patientId: patientId
+        });
+        show('Emergency added: ' + a.patientName, false);
+        await loadQueue();
+      } catch (e) {
+        show(e.message, true);
+      }
+    });
 
     document.getElementById('callNext').addEventListener('click', async () => {
       try {
@@ -125,11 +248,24 @@
       }
     });
 
-    document.getElementById('refresh').addEventListener('click', () => loadQueue().catch(e => show(e.message, true)));
-    doctorSelect.addEventListener('change', () => loadQueue().catch(e => show(e.message, true)));
+    document.getElementById('refresh').addEventListener('click', () => {
+      loadQueue().then(loadSlots).catch(e => show(e.message, true));
+    });
+    doctorSelect.addEventListener('change', () => {
+      loadQueue().then(loadSlots).catch(e => show(e.message, true));
+    });
+    dateInput.addEventListener('change', () => loadSlots().catch(e => show(e.message, true)));
+    patientSelect.addEventListener('change', toggleNewFields);
 
-    loadDoctors().then(loadQueue).catch(e => show(e.message, true));
-    setInterval(() => loadQueue().catch(() => {}), 5000);   // refresh every 5 seconds
+    // ---------- Start ----------
+    const today = new Date();
+    dateInput.min = isoDate(today);
+    dateInput.value = isoDate(new Date(today.getTime() + 24 * 60 * 60 * 1000));   // tomorrow
+
+    loadDoctors()
+      .then(() => Promise.all([loadQueue(), loadSlots(), loadPatients()]))
+      .catch(e => show(e.message, true));
+    setInterval(() => loadQueue().catch(() => {}), 5000);   // refresh the queue every 5 seconds
   </script>
 </body>
 </html>
