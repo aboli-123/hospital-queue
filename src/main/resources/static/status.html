@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hospital Queue - My turn</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 0; padding: 24px; background: #f4f6f8; color: #222; }
+    .box { max-width: 420px; margin: 0 auto; background: #fff; padding: 24px; border-radius: 8px; }
+    h1 { margin-top: 0; font-size: 22px; }
+    input, button { padding: 10px 14px; font-size: 16px; }
+    button { cursor: pointer; border: 0; border-radius: 4px; background: #1769aa; color: #fff; }
+    #result { margin-top: 24px; }
+    .big { font-size: 40px; font-weight: bold; margin: 8px 0; }
+    .label { color: #555; font-size: 14px; }
+    .status { padding: 10px; border-radius: 4px; background: #e8eef3; margin-bottom: 12px; }
+    .error { color: #b23b3b; }
+    .note { margin-top: 16px; font-size: 12px; color: #777; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h1>Check my turn</h1>
+    <p class="label">Enter the appointment number you were given.</p>
+    <input id="number" type="number" min="1" placeholder="Appointment number">
+    <button id="check">Check</button>
+
+    <div id="result"></div>
+    <p class="note">This page updates every 10 seconds. <a href="/">Receptionist page</a></p>
+  </div>
+
+  <script>
+    const numberInput = document.getElementById('number');
+    const result = document.getElementById('result');
+    let timer = null;
+
+    function clearResult() { result.innerHTML = ''; }
+
+    function addLine(className, text) {
+      const div = document.createElement('div');
+      div.className = className;
+      div.textContent = text;       // textContent keeps the page safe from HTML injection
+      result.appendChild(div);
+    }
+
+    function clockTime(minutesFromNow) {
+      const t = new Date(Date.now() + minutesFromNow * 60000);
+      return String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0');
+    }
+
+    function render(s) {
+      clearResult();
+      if (s.status === 'BOOKED' || s.status === 'WAITING') {
+        const here = s.status === 'WAITING';
+        addLine('status', here ? 'You are at the clinic. Please wait to be called.'
+                               : 'You are booked. Please reach the clinic on time.');
+        addLine('label', 'Patients ahead of you');
+        addLine('big', String(s.patientsAhead));
+        addLine('label', 'Estimated wait');
+        addLine('big', s.estimatedWaitMinutes + ' min');
+        addLine('label', 'Your turn is around ' + clockTime(s.estimatedWaitMinutes));
+        if (!here && s.estimatedWaitMinutes > 20) {
+          addLine('label', 'You can leave home about 15 minutes before that time.');
+        }
+      } else if (s.status === 'IN_PROGRESS') {
+        addLine('status', 'It is your turn. You are with the doctor now.');
+      } else if (s.status === 'COMPLETED') {
+        addLine('status', 'Your visit is complete. Thank you.');
+      } else if (s.status === 'CANCELLED') {
+        addLine('status', 'This appointment was cancelled.');
+      } else if (s.status === 'NO_SHOW') {
+        addLine('status', 'You were marked as not present. Please speak to the reception.');
+      }
+    }
+
+    async function check() {
+      const id = numberInput.value;
+      if (!id) { clearResult(); addLine('error', 'Please enter your appointment number.'); return; }
+      try {
+        const res = await fetch('/api/appointments/' + encodeURIComponent(id) + '/queue-status');
+        const data = await res.json().catch(() => null);
+        if (!res.ok) throw new Error((data && data.detail) || ('Error ' + res.status));
+        render(data);
+      } catch (e) {
+        clearResult();
+        addLine('error', e.message);
+      }
+    }
+
+    document.getElementById('check').addEventListener('click', () => {
+      check();
+      if (timer) clearInterval(timer);
+      timer = setInterval(check, 10000);       // refresh every 10 seconds
+    });
+    numberInput.addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('check').click(); });
+  </script>
+</body>
+</html>
