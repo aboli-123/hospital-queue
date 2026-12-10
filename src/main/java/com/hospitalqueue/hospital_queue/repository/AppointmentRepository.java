@@ -16,6 +16,9 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long> 
     // Is this slot held by an active appointment? (cancelled ones don't count)
     boolean existsByDoctorIdAndActiveSlot(Long doctorId, LocalDateTime activeSlot);
 
+    // Active appointments of a doctor within a time range (cancelled ones have a null active slot)
+    List<Appointment> findByDoctorIdAndActiveSlotBetween(Long doctorId, LocalDateTime from, LocalDateTime to);
+
     List<Appointment> findByDoctorIdAndStatus(Long doctorId, AppointmentStatus status);
 
     boolean existsByDoctorIdAndStatus(Long doctorId, AppointmentStatus status);
@@ -25,6 +28,5 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long> 
     Optional<Appointment> findFirstByDoctorIdAndStatus(Long doctorId, AppointmentStatus status);
 
     // Most recently finished first. Pass PageRequest.of(0, 10) to get the last 10.
-    List<Appointment> findByDoctorIdAndStatusOrderByFinishedAtDesc(
-            Long doctorId, AppointmentStatus status, Pageable pageable);
+    List<Appointment> findByDoctorIdAndStatusOrderByFinishedAtDesc(Long doctorId, AppointmentStatus status, Pageable pageable);
 }

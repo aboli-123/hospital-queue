@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hospital Queue - Receptionist</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 24px; background: #f4f6f8; color: #222; }
+    h1 { margin-top: 0; }
+    .bar { display: flex; gap: 12px; align-items: center; margin-bottom: 16px; flex-wrap: wrap; }
+    select, button { padding: 8px 12px; font-size: 14px; }
+    button { cursor: pointer; border: 0; border-radius: 4px; background: #1769aa; color: #fff; }
+    button.danger { background: #b23b3b; }
+    button:hover { opacity: 0.9; }
+    table { border-collapse: collapse; width: 100%; background: #fff; }
+    th, td { padding: 10px; border-bottom: 1px solid #ddd; text-align: left; }
+    th { background: #e8eef3; }
+    tr.emergency td { background: #fdeaea; font-weight: bold; }
+    #msg.ok { color: #1b7a3a; }
+    #msg.error { color: #b23b3b; }
+    td button { margin-right: 6px; }
+  </style>
+</head>
+<body>
+  <h1>Receptionist</h1>
+
+  <div class="bar">
+    <label>Doctor
+      <select id="doctor"></select>
+    </label>
+    <button id="callNext">Call next</button>
+    <button id="refresh">Refresh</button>
+    <span id="msg"></span>
+  </div>
+
+  <table id="queue">
+    <thead>
+      <tr><th>#</th><th>Patient</th><th>Slot</th><th>Status</th><th>Priority</th><th>Actions</th></tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+
+  <script>
+    const doctorSelect = document.getElementById('doctor');
+    const tbody = document.querySelector('#queue tbody');
+    const msg = document.getElementById('msg');
+
+    function show(text, isError) {
+      msg.textContent = text;
+      msg.className = isError ? 'error' : 'ok';
+    }
+
+    // Calls the API. Returns the JSON (or null for 204). Throws an Error with the server's message.
+    async function api(url, options) {
+      const res = await fetch(url, options);
+      if (res.status === 204) return null;
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error((data && data.detail) || ('Error ' + res.status));
+      return data;
+    }
+
+    function addCell(tr, text) {
+      const td = document.createElement('td');
+      td.textContent = text;      // textContent keeps names safe from HTML injection
+      tr.appendChild(td);
+    }
+
+    function makeButton(label, onClick, extraClass) {
+      const b = document.createElement('button');
+      b.textContent = label;
+      if (extraClass) b.className = extraClass;
+      b.addEventListener('click', onClick);
+      return b;
+    }
+
+    async function loadDoctors() {
+      const doctors = await api('/api/doctors');
+      doctorSelect.innerHTML = '';
+      doctors.forEach(d => {
+        const o = document.createElement('option');
+        o.value = d.id;
+        o.textContent = d.name + ' (' + d.department + ')';
+        doctorSelect.appendChild(o);
+      });
+      if (doctors.length === 0) show('No doctors yet. Create one with POST /api/doctors.', true);
+    }
+
+    async function loadQueue() {
+      if (!doctorSelect.value) return;
+      const list = await api('/api/doctors/' + doctorSelect.value + '/queue');
+      tbody.innerHTML = '';
+      list.forEach((a, i) => {
+        const tr = document.createElement('tr');
+        if (a.priority === 'EMERGENCY') tr.className = 'emergency';
+        addCell(tr, i + 1);
+        addCell(tr, a.patientName);
+        addCell(tr, a.slotTime ? a.slotTime.replace('T', ' ').slice(0, 16) : 'walk-in');
+        addCell(tr, a.status === 'BOOKED' ? 'BOOKED (at home)' : a.status);
+        addCell(tr, a.priority);
+        const td = document.createElement('td');
+        if (a.status === 'BOOKED') td.appendChild(makeButton('Arrived', () => action(a.id, 'arrive')));
+        td.appendChild(makeButton('Cancel', () => action(a.id, 'cancel'), 'danger'));
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+      });
+    }
+
+    async function action(id, name) {
+      try {
+        await api('/api/appointments/' + id + '/' + name, { method: 'POST' });
+        show('Done: ' + name, false);
+        await loadQueue();
+      } catch (e) {
+        show(e.message, true);
+      }
+    }
+
+    document.getElementById('callNext').addEventListener('click', async () => {
+      try {
+        const a = await api('/api/doctors/' + doctorSelect.value + '/call-next', { method: 'POST' });
+        show(a ? 'Now with the doctor: ' + a.patientName : 'Nobody is waiting at the clinic', false);
+        await loadQueue();
+      } catch (e) {
+        show(e.message, true);
+      }
+    });
+
+    document.getElementById('refresh').addEventListener('click', () => loadQueue().catch(e => show(e.message, true)));
+    doctorSelect.addEventListener('change', () => loadQueue().catch(e => show(e.message, true)));
+
+    loadDoctors().then(loadQueue).catch(e => show(e.message, true));
+    setInterval(() => loadQueue().catch(() => {}), 5000);   // refresh every 5 seconds
+  </script>
+</body>
+</html>
